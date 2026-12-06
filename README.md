@@ -1,130 +1,99 @@
-# Free Open-Source n8n YouTube Shorts Automation
+# Autonomous YouTube Shorts Pipeline (n8n + Agentic AI Workflow)
 
-A **100% free, self-hosted n8n workflow** that automates YouTube channel video discovery (`yt-dlp`), AI highlight clipping and dynamic word-by-word captions (via self-hosted **SupoClip**), viral Shorts metadata generation (Google **Gemini Flash** free tier), and optional **YouTube Data API v3** publishing—with zero paid n8n subscriptions and zero paid clipping/scraping APIs.
+An open-source, zero-cost **n8n automation workflow** that orchestrates end-to-end YouTube Shorts production: autonomous channel discovery, stateful deduplication, asynchronous video clipping & retention editing, LLM-powered viral metadata generation with deterministic guardrails, and gated YouTube Data API v3 publishing.
 
-> **Powered by SupoClip.** [Original repository](https://github.com/FujiwaraChoki/supoclip) · [Official website](https://www.supoclip.com/)
->
-> *Disclaimer: This is an independent, community-built n8n workflow template and is not an official product of or endorsed by Shiori LLC / SupoClip. You must self-host (or connect to) your own SupoClip backend separately.*
+> **Video Clipping Attribution:** The automated clipping, 9:16 reframing, and caption rendering step in this workflow uses [**SupoClip**](https://github.com/FujiwaraChoki/supoclip) ([supoclip.com](https://www.supoclip.com/)) via its self-hosted REST API. This repository is an independent n8n workflow project and is not affiliated with or endorsed by Shiori LLC.
 
 ---
 
-## Credits & License Compliance (Important)
-
-- **Video Clipping Engine**: All AI highlight detection, 9:16 reframing, and retention captions are powered by [**SupoClip**](https://github.com/FujiwaraChoki/supoclip) by Shiori LLC ([supoclip.com](https://www.supoclip.com/)).
-  - SupoClip is governed by the [SupoClip Noncommercial Source License v1.1](https://github.com/FujiwaraChoki/supoclip/blob/main/LICENSE), which is **free for noncommercial use and for Individual Creators** self-hosting on their own hardware for their own channels (including monetized channels and authorized clipping campaigns).
-  - Agencies, teams, companies, and paid hosted services require written permission from Shiori LLC (`support@supoclip.com`).
-- **This Workflow Template**: The n8n JSON workflow and documentation in this repository are licensed under the [MIT License](./LICENSE).
-- **Content & Copyright Responsibility**: Always ensure you own or have explicit permission / campaign authorization to clip and upload any source videos you target.
-
----
-
-## Zero-Cost Tech Stack
-
-| Component | Tool / Service | Cost | Free Limits & Notes |
-| :--- | :--- | :--- | :--- |
-| **Workflow Engine** | Self-Hosted `n8n` (`npx n8n`) | **$0** | Open-source Community Edition (no n8n Cloud plan needed) |
-| **Clipping & Captions** | Self-Hosted [SupoClip](https://github.com/FujiwaraChoki/supoclip) | **$0** | Runs locally via Docker (`9:16`, `highlighter_swipe`, pause/filler removal) |
-| **Video Discovery** | `yt-dlp` | **$0** | Local CLI—no Apify or RapidAPI fees |
-| **Transcription** | `youtube_captions` / local Whisper | **$0** | Built into SupoClip—no paid AssemblyAI key required |
-| **Viral Metadata AI** | Google Gemini Flash (`GOOGLE_API_KEY`) | **$0** | Free tier via [Google AI Studio](https://aistudio.google.com/apikey) + deterministic fallback |
-| **YouTube Publishing** | YouTube Data API v3 | **$0** | 10,000 quota units/day (~6 Shorts uploads/day free) |
-
----
-
-## How the Workflow Works
+## n8n Workflow Architecture
 
 ```mermaid
 flowchart LR
-    T["Manual / Daily Trigger"] --> CFG["Campaign Config (Set)"]
-    CFG --> PRE["Load State & Preflight (Code)"]
-    PRE --> DISC["Discover Videos (yt-dlp)"]
-    DISC --> PICK["Pick Unprocessed Video (Code)"]
-    PICK --> TASK["Create SupoClip Task (POST /tasks/)"]
+    T["Manual / Schedule Trigger"] --> CFG["Campaign Config (Set)"]
+    CFG --> PRE["Load State & Auth Preflight (Code)"]
+    PRE --> DISC["Channel Video Discovery (Execute Command: yt-dlp)"]
+    DISC --> PICK["Candidate Filtering & Selection (Code)"]
+    PICK --> TASK["Dispatch Clipping Job (HTTP POST /tasks/)"]
     TASK --> WAIT["Wait 10s"]
-    WAIT --> AUTH["Refresh SupoClip Auth (HMAC/Bearer)"]
-    AUTH --> POLL["Poll SupoClip Task (GET /tasks/{id})"]
+    WAIT --> AUTH["Refresh HMAC / Bearer Auth (Code)"]
+    AUTH --> POLL["Poll Job Status (HTTP GET /tasks/{id})"]
     POLL --> IF{"status == completed?"}
-    IF -- "No" --> ERR{"error / cancelled?"}
+    IF -- "No" --> ERR{"error or cancelled?"}
     ERR -- "No" --> WAIT
     ERR -- "Yes" --> STOP["Stop & Report Error"]
-    IF -- "Yes" --> META["Generate Viral Metadata (Gemini Flash)"]
-    META --> GUARD["Enforce Shorts Rules (Code)"]
+    IF -- "Yes" --> META["LLM Metadata Generation (Gemini Flash)"]
+    META --> GUARD["Schema & Shorts Guardrails (Code)"]
     GUARD --> UP{"Upload Enabled?"}
-    UP -- "Yes" --> YT1["Refresh OAuth Token"] --> YT2["Init YouTube Resumable Upload"] --> STATE["Save state.json"]
+    UP -- "Yes" --> YT1["OAuth2 Token Refresh"] --> YT2["YouTube Resumable Upload Init"] --> STATE["Persist state.json (Code)"]
     UP -- "No" --> STATE
 ```
 
-### Key Features Built Into the Nodes
-- **Duplicate Prevention (`state.json`)**: Remembers every processed `video_id` so the same source video is never clipped twice.
-- **Shorts Retention Settings**: Sends `workflow: "highlights"`, `output_format: "vertical"`, `caption_template: "highlighter_swipe"`, `pause_threshold_ms: 700`, `cut_long_pauses: true`, `remove_filler_words: true`, and `edit_style` FX (`sfx`, `music`, `zooms`, `transitions`, `censor: "bleep_bar"`, `grade: "punchy"`, `progress_bar`, `loop_ending`).
-- **Viral Packaging Guardrails**: Enforces `<= 52` character curiosity-gap titles (free of `#Shorts` clutter), 3–5 hashtags, 10–15 deduplicated tags, disclosure text, and a `suggested_pinned_comment`. Falls back safely if `GOOGLE_API_KEY` is omitted or rate-limited.
-- **HMAC & API Key Auth**: Supports both SupoClip `SUPOCLIP_API_KEY` (Bearer) and self-hosted `SUPOCLIP_USER_ID` + `SUPOCLIP_AUTH_SECRET` (auto-refreshed per poll).
+### What the n8n Pipeline Executes
+1. **Trigger & Runtime Config (`Manual Trigger` / `Daily Schedule Trigger` → `Campaign Config`)**
+   - Supports on-demand execution or daily scheduled runs, injecting channel targets, caption styles (`highlighter_swipe`), pause thresholds (`700ms`), and editorial prompt instructions from environment variables.
+2. **Stateful Preflight & Auth Setup (`Load State & Preflight`)**
+   - Reads `state.json` to maintain an idempotent list of previously processed `video_id`s and dynamically prepares either Bearer API key auth or time-stamped HMAC-SHA256 request signatures (`x-supoclip-user-id`, `x-supoclip-ts`, `x-supoclip-signature`).
+3. **Autonomous Discovery & Selection (`Discover Channel Videos` → `Pick Unprocessed Video`)**
+   - Executes `yt-dlp --flat-playlist --dump-single-json` locally, excludes Shorts/trailers and out-of-range durations (`< 180s` or `> 3600s`), filters out already-processed videos, and selects a fresh candidate.
+4. **Asynchronous Clipping Orchestration (`Create SupoClip Task` → `Wait 10s` → `Refresh SupoClip Auth` → `Poll SupoClip Task`)**
+   - Submits a 9:16 vertical highlight-clipping job to the SupoClip REST API (`POST /tasks/`) and runs a non-blocking `Wait` + `IF` polling loop with fresh HMAC token signing until the job reaches `completed` (or exits cleanly via `Stop & Report Error` on `error`/`cancelled`).
+5. **Agentic Metadata Generation & Guardrails (`Generate Viral Metadata` → `Enforce Viral Shorts Rules`)**
+   - Calls Google **Gemini Flash** (`responseMimeType: "application/json"`) to synthesize a curiosity-gap title, SEO description, hashtags, tags, and pinned comment.
+   - Runs a deterministic JavaScript validation node (`onError: continueRegularOutput` fallback) that enforces YouTube Shorts constraints: `<= 52` char titles free of `#Shorts` clutter, deduplicated tags (`<= 15`), disclosure text, and safe fallback values if the LLM API is unconfigured or throttled.
+6. **Gated Publishing & State Persistence (`Upload Enabled?` → `Refresh YouTube OAuth Token` → `Init YouTube Resumable Upload` → `Save State`)**
+   - When `ENABLE_YOUTUBE_UPLOAD=true`, exchanges the OAuth2 refresh token for a short-lived access token and initializes a resumable upload session on YouTube Data API v3 (`videos.insert`, `private` by default).
+   - Appends the completed `video_id` to `state.json` so subsequent runs never duplicate work.
 
 ---
 
-## Step-by-Step: Run Locally on Your PC (Free)
+## Tech Stack (100% Free Tier / Self-Hosted)
+
+| Layer | Technology | Cost |
+| :--- | :--- | :--- |
+| **Workflow Orchestration** | Self-Hosted **n8n** (`npx n8n`) | **$0** |
+| **Video Clipping API** | Self-Hosted [**SupoClip**](https://github.com/FujiwaraChoki/supoclip) | **$0** |
+| **Channel Discovery** | `yt-dlp` CLI | **$0** |
+| **AI Metadata Generation** | Google Gemini Flash (Free Tier) + Deterministic Fallback | **$0** |
+| **Publishing API** | YouTube Data API v3 (OAuth2, 6 uploads/day free quota) | **$0** |
+
+---
+
+## Run Locally on Your Device
 
 ### Prerequisites
-Install these free tools on your Windows, macOS, or Linux PC:
-1. **[Node.js 18+](https://nodejs.org/)** (includes `npx` to run n8n for free)
-2. **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** (to run self-hosted SupoClip)
-3. **[yt-dlp](https://github.com/yt-dlp/yt-dlp#installation)** available on your system `PATH`
-   - Windows (`winget`): `winget install yt-dlp.yt-dlp`
-   - macOS (`brew`): `brew install yt-dlp`
-   - Linux (`pip`): `pip install -U yt-dlp`
-4. **Free Gemini API Key** from [Google AI Studio](https://aistudio.google.com/apikey) *(optional—workflow still falls back cleanly without it)*
+- **[Node.js 18+](https://nodejs.org/)** (to run self-hosted n8n via `npx`)
+- **[yt-dlp](https://github.com/yt-dlp/yt-dlp#installation)** installed on your system `PATH`
+- A running self-hosted **[SupoClip](https://github.com/FujiwaraChoki/supoclip)** backend (default `http://127.0.0.1:8000`) for the video clipping step
+- *(Optional)* Free **Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey)
+- *(Optional)* Google Cloud OAuth2 credentials with **YouTube Data API v3** enabled for automated uploads
 
 ---
 
-### Step 1: Start Self-Hosted SupoClip (Free Stack)
+### 1. Clone the Repository & Configure Environment
+```bash
+git clone https://github.com/VatsalJoshi0/youtube-shorts-n8n-automation.git
+cd youtube-shorts-n8n-automation
+cp .env.example .env
+```
 
-1. Clone the official SupoClip repository in a separate folder:
-   ```bash
-   git clone https://github.com/FujiwaraChoki/supoclip.git
-   cd supoclip
-   cp .env.example .env
-   ```
-2. Open SupoClip's `.env` and configure it for **zero-cost** operation:
-   ```env
-   GOOGLE_API_KEY=your_free_google_ai_studio_key
-   LLM=google-gla:gemini-3-flash-preview
-   YOUTUBE_DOWNLOAD_PROVIDER=yt_dlp
-   TRANSCRIPTION_PROVIDER=youtube_captions
-   APIFY_EXPENSIVE_FALLBACKS=false
-   ```
-3. Start SupoClip with Docker:
-   ```bash
-   docker compose up -d
-   ```
-4. Wait until `http://127.0.0.1:8000/docs` responds, then generate an API key in SupoClip (`http://localhost:3107/settings/api-keys`) **or** copy `BACKEND_AUTH_SECRET` from SupoClip's `.env` for HMAC auth.
+Edit `.env` with your local values (`.env` is gitignored):
+```env
+TARGET_CHANNEL_URL="https://www.youtube.com/@ExampleChannel/videos"
+SUPOCLIP_API_URL="http://127.0.0.1:8000"
+SUPOCLIP_API_KEY="your_supoclip_api_key"
+GOOGLE_API_KEY="your_free_gemini_api_key"
+ENABLE_YOUTUBE_UPLOAD="false"
+```
+*(If using self-hosted SupoClip HMAC auth instead of an API key, set `SUPOCLIP_USER_ID` and `SUPOCLIP_AUTH_SECRET`.)*
 
 ---
 
-### Step 2: Configure This n8n Project
+### 2. Start Self-Hosted n8n Locally
 
-1. Clone this repository and enter the project folder:
-   ```bash
-   git clone https://github.com/VatsalJoshi0/youtube-shorts-n8n-automation.git
-   cd youtube-shorts-n8n-automation
-   ```
-2. Copy `.env.example` to `.env` and fill in your local values (`.env` is gitignored so your keys stay private):
-   ```bash
-   cp .env.example .env
-   ```
-3. Set at minimum:
-   - `TARGET_CHANNEL_URL`: YouTube channel URL you are authorized to clip (e.g., `https://www.youtube.com/@ExampleChannel/videos`)
-   - `SUPOCLIP_API_URL`: `http://127.0.0.1:8000`
-   - `SUPOCLIP_API_KEY` *(or `SUPOCLIP_USER_ID` + `SUPOCLIP_AUTH_SECRET`)*
-   - `GOOGLE_API_KEY`: Your free Gemini key
+n8n restricts shell execution, `$env` access, and Node built-ins by default. Start n8n with the runtime flags below so every node executes cleanly:
 
----
-
-### Step 3: Launch Free Self-Hosted n8n on Your PC
-
-> **Important:** Modern n8n disables `Execute Command`, `$env` access, and Node built-ins (`fs`, `path`, `crypto`) by default. Start n8n with the flags below so all workflow nodes work properly.
-
-#### Option A — Windows (PowerShell)
-Run this from the project folder (it loads `.env` into your session and starts n8n):
+#### Windows (PowerShell)
 ```powershell
 Get-Content .env | ForEach-Object {
   if ($_ -match '^\s*([^#=]+?)\s*=\s*(.*)\s*$') {
@@ -139,7 +108,7 @@ $env:NODE_FUNCTION_ALLOW_BUILTIN = "fs,path,crypto"
 npx n8n
 ```
 
-#### Option B — macOS / Linux (Bash / Zsh)
+#### macOS / Linux (Bash / Zsh)
 ```bash
 set -a; source .env; set +a
 NODES_EXCLUDE="[]" \
@@ -150,36 +119,16 @@ npx n8n
 
 ---
 
-### Step 4: Import & Run the Workflow
-
-1. Open **`http://localhost:5678`** in your browser (create your free local n8n owner account on first launch—this stays strictly on your PC).
-2. Click **Add Workflow** → **⋮ (menu)** → **Import from File...** and select **`workflows/whop-shorts-automation.json`**.
-3. Click **Test workflow** (or **Execute workflow**) on the **Manual Trigger** node.
-4. Watch each node turn green left-to-right:
-   - `Discover Channel Videos (yt-dlp)` fetches recent uploads.
-   - `Pick Unprocessed Video` filters out Shorts/trailers and already-processed IDs.
-   - `Create SupoClip Task` + `Poll SupoClip Task` renders the vertical Short in SupoClip.
-   - `Generate Viral Metadata (Gemini Flash)` + `Enforce Viral Shorts Rules` builds the YouTube title, description, tags, and pinned comment.
-   - `Save State (Deduplication)` writes the processed video ID to `state.json`.
+### 3. Import & Execute the Workflow
+1. Open **`http://localhost:5678`** in your browser.
+2. Click **Add Workflow** → **⋮** → **Import from File...** and select **`workflows/whop-shorts-automation.json`**.
+3. Click **Test workflow** on the **Manual Trigger** node to run the pipeline end-to-end.
+4. *(Optional)* To enable YouTube publishing, add `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REFRESH_TOKEN` to `.env`, set `ENABLE_YOUTUBE_UPLOAD="true"`, and restart n8n.
 
 ---
 
-### Step 5 (Optional): Enable YouTube Data API v3 Upload
+## Credits & Licensing
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), create a free project, enable **YouTube Data API v3**, and create an **OAuth 2.0 Client ID** (Desktop App).
-2. Obtain an OAuth refresh token with the `https://www.googleapis.com/auth/youtube.upload` scope and add `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REFRESH_TOKEN` to `.env`.
-3. Set `ENABLE_YOUTUBE_UPLOAD="true"` in `.env` and restart n8n.
-
-> **Google OAuth Notes:**
-> - **Private Upload Lock**: Unverified Google Cloud projects created after July 28, 2020 lock API uploads to `private` until you pass Google's free API Compliance Audit (or you can flip `Private -> Public` in YouTube Studio).
-> - **7-Day Token Expiry**: If your OAuth Consent Screen stays in *Testing* mode, refresh tokens expire every 7 days. Publish the consent screen to *Production* (still $0) for your own account to avoid weekly re-auth.
-
----
-
-## Troubleshooting
-
-- **`Execute Command` node missing or blocked**: Ensure `NODES_EXCLUDE="[]"` is set before starting `npx n8n`.
-- **`access to env vars denied`**: Ensure `N8N_BLOCK_ENV_ACCESS_IN_NODE="false"` is set before starting `npx n8n`.
-- **`Cannot find module 'fs'` in Code node**: Ensure `NODE_FUNCTION_ALLOW_BUILTIN="fs,path,crypto"` is set.
-- **SupoClip connection refused (`ECONNREFUSED 127.0.0.1:8000`)**: Confirm Docker Desktop is running and `docker compose ps` shows SupoClip's `backend` and `worker` healthy.
-- **`No unprocessed source videos matched filter criteria`**: Either all recent videos are already in `state.json`, or the channel's recent videos are outside the `180s–3600s` filter in `Pick Unprocessed Video`.
+- **Workflow & Documentation**: Licensed under the [MIT License](./LICENSE).
+- **Video Clipping Engine**: Powered by [**SupoClip**](https://github.com/FujiwaraChoki/supoclip) ([www.supoclip.com](https://www.supoclip.com/)) by Shiori LLC under the [SupoClip Noncommercial Source License v1.1](https://github.com/FujiwaraChoki/supoclip/blob/main/LICENSE) (free for noncommercial use and individual creators on their own channels; commercial/team/agency use requires permission from `support@supoclip.com`).
+- **Content Rights**: Ensure you own or have authorization to process and publish any source videos targeted by this workflow.
