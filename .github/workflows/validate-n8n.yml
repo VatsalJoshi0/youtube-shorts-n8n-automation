@@ -1,0 +1,30 @@
+name: Validate n8n Workflow
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate workflow JSON and graph connections
+        run: |
+          python3 - <<'PY'
+          import json
+          with open("workflows/whop-shorts-automation.json", encoding="utf-8") as f:
+              data = json.load(f)
+          names = {n["name"] for n in data["nodes"]}
+          ids = [n["id"] for n in data["nodes"]]
+          assert len(ids) == len(set(ids)), "Duplicate node IDs found"
+          for src, branches in data["connections"].items():
+              assert src in names, f"Unknown source node: {src}"
+              for branch in branches.get("main", []):
+                  for conn in branch:
+                      assert conn["node"] in names, f"Unknown target node: {conn['node']}"
+          print(f"Validated {len(names)} nodes successfully.")
+          PY

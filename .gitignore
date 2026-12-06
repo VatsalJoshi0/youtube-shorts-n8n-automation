@@ -1,0 +1,28 @@
+# Secrets & local runtime state (never commit these to GitHub)
+.env
+.env.*
+!.env.example
+state.json
+youtube_client_secret.json
+youtube_tokens.json
+youtube_cookies.txt
+
+# n8n local data & logs
+.n8n/
+*.sqlite
+*.log
+
+# Downloaded / rendered media artifacts
+output/
+downloads/
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.mp3
+*.wav
+
+# Node / OS clutter
+node_modules/
+.DS_Store
+Thumbs.db

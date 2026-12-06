@@ -1,0 +1,688 @@
+{
+  "name": "Whop Viral YouTube Shorts Automation (Zero-Cost)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Viral YouTube Shorts Automation (Zero-Cost)\n\n**Powered by SupoClip:** https://github.com/FujiwaraChoki/supoclip · https://www.supoclip.com/\n\n### Local PC Quick Setup\n1. Start self-hosted SupoClip on `http://127.0.0.1:8000` (free `yt_dlp` + `youtube_captions` + Gemini Flash).\n2. Set env vars from `.env.example` (`TARGET_CHANNEL_URL`, `GOOGLE_API_KEY`, `SUPOCLIP_API_KEY` or `SUPOCLIP_USER_ID` + `SUPOCLIP_AUTH_SECRET`).\n3. Run n8n with:\n   `NODES_EXCLUDE=\"[]\" N8N_BLOCK_ENV_ACCESS_IN_NODE=\"false\" NODE_FUNCTION_ALLOW_BUILTIN=\"fs,path,crypto\" npx n8n`\n4. Click **Test workflow** (dry-run by default unless `ENABLE_YOUTUBE_UPLOAD=true`).",
+        "height": 260,
+        "width": 780,
+        "color": 4
+      },
+      "id": "a1b2c3d4-0000-4000-8000-000000000000",
+      "name": "Credits & Local Setup Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -1220,
+        -160
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Daily Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1200,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "channel_url",
+              "value": "={{ $env.TARGET_CHANNEL_URL || 'https://www.youtube.com/@ExampleChannel/videos' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "supoclip_api_url",
+              "value": "={{ $env.SUPOCLIP_API_URL || 'http://127.0.0.1:8000' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "caption_template",
+              "value": "highlighter_swipe",
+              "type": "string"
+            },
+            {
+              "id": "cfg-4",
+              "name": "pause_threshold_ms",
+              "value": 700,
+              "type": "number"
+            },
+            {
+              "id": "cfg-5",
+              "name": "brief_instructions",
+              "value": "Open with a 0-2s pattern-interrupt hook (no slow intros or greetings—start mid-action or on a high-stakes claim/question). Build toward a late climax at 80-95% of the clip with a clean, self-contained payoff under 58 seconds.",
+              "type": "string"
+            },
+            {
+              "id": "cfg-6",
+              "name": "state_file_path",
+              "value": "={{ $env.N8N_STATE_FILE || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-7",
+              "name": "enable_youtube_upload",
+              "value": "={{ $env.ENABLE_YOUTUBE_UPLOAD === 'true' }}",
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Campaign Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -960,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst path = require('path');\nconst crypto = require('crypto');\n\nconst config = $input.first().json;\nconst defaultStateRel = fs.existsSync(path.resolve('n8n')) ? 'n8n/state.json' : 'state.json';\nconst statePath = path.resolve(config.state_file_path || defaultStateRel);\n\nlet state = { processed_videos: [] };\ntry {\n  if (fs.existsSync(statePath)) {\n    state = JSON.parse(fs.readFileSync(statePath, 'utf8'));\n  }\n} catch (err) {\n  state = { processed_videos: [] };\n}\n\nconst apiKey = ($env.SUPOCLIP_API_KEY || '').trim();\nconst userId = ($env.SUPOCLIP_USER_ID || '').trim();\nconst authSecret = ($env.SUPOCLIP_AUTH_SECRET || $env.BACKEND_AUTH_SECRET || '').trim();\n\nconst supoclipHeaders = { 'Content-Type': 'application/json' };\nif (apiKey) {\n  supoclipHeaders['Authorization'] = `Bearer ${apiKey}`;\n} else if (userId && authSecret) {\n  const ts = String(Math.floor(Date.now() / 1000));\n  const sig = crypto.createHmac('sha256', authSecret).update(`${userId}:${ts}`).digest('hex');\n  supoclipHeaders['x-supoclip-user-id'] = userId;\n  supoclipHeaders['x-supoclip-ts'] = ts;\n  supoclipHeaders['x-supoclip-signature'] = sig;\n}\n\nconst hasGeminiKey = Boolean($env.GOOGLE_API_KEY);\n\nreturn [\n  {\n    json: {\n      ...config,\n      state_path_resolved: statePath,\n      processed_videos: Array.isArray(state.processed_videos) ? state.processed_videos : [],\n      supoclip_headers: supoclipHeaders,\n      has_gemini_key: hasGeminiKey,\n      free_tier_mode: true\n    }\n  }\n];"
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Load State & Preflight",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -740,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=yt-dlp --flat-playlist --dump-single-json --playlist-end 20 \"{{ $json.channel_url }}\""
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Discover Channel Videos (yt-dlp)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawStdout = $input.first().json.stdout || '{}';\nconst preflight = $('Load State & Preflight').first().json;\nconst processed = new Set(preflight.processed_videos || []);\nconst excludeKeywords = ['trailer', 'teaser', '#shorts'];\n\nconst playlist = JSON.parse(rawStdout);\nconst entries = Array.isArray(playlist.entries) ? playlist.entries : [];\n\nconst candidates = entries.filter((entry) => {\n  if (!entry || !entry.id) return false;\n  if (processed.has(entry.id)) return false;\n  const title = (entry.title || '').toLowerCase();\n  if (excludeKeywords.some((kw) => title.includes(kw))) return false;\n  const dur = Number(entry.duration || 0);\n  if (dur > 0 && (dur < 180 || dur > 3600)) return false;\n  return true;\n});\n\nif (candidates.length === 0) {\n  throw new Error('No unprocessed source videos matched filter criteria.');\n}\n\nconst picked = candidates[Math.floor(Math.random() * candidates.length)];\nconst videoUrl = picked.url && picked.url.startsWith('http')\n  ? picked.url\n  : `https://www.youtube.com/watch?v=${picked.id}`;\n\nreturn [\n  {\n    json: {\n      video_id: picked.id,\n      video_title: picked.title || 'Untitled Video',\n      video_url: videoUrl,\n      duration_seconds: picked.duration || null\n    }\n  }\n];"
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Pick Unprocessed Video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Campaign Config').first().json.supoclip_api_url }}/tasks/",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($('Load State & Preflight').first().json.supoclip_headers) }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ source: { url: $json.video_url, title: $json.video_title }, workflow: 'highlights', clip_length: 'auto', output_format: 'vertical', add_subtitles: true, caption_template: $('Campaign Config').first().json.caption_template, processing_mode: 'fast', cut_long_pauses: true, pause_threshold_ms: $('Campaign Config').first().json.pause_threshold_ms, remove_filler_words: true, include_broll: false, edit_style: { intensity: 'max', sfx: true, music: true, music_mood: 'auto', zooms: true, transitions: true, censor: 'bleep_bar', grade: 'punchy', progress_bar: true, loop_ending: true }, instructions: $('Campaign Config').first().json.brief_instructions }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Create SupoClip Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -80,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Wait 10s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        140,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst apiKey = ($env.SUPOCLIP_API_KEY || '').trim();\nconst userId = ($env.SUPOCLIP_USER_ID || '').trim();\nconst authSecret = ($env.SUPOCLIP_AUTH_SECRET || $env.BACKEND_AUTH_SECRET || '').trim();\n\nconst headers = { 'Content-Type': 'application/json' };\nif (apiKey) {\n  headers['Authorization'] = `Bearer ${apiKey}`;\n} else if (userId && authSecret) {\n  const ts = String(Math.floor(Date.now() / 1000));\n  const sig = crypto.createHmac('sha256', authSecret).update(`${userId}:${ts}`).digest('hex');\n  headers['x-supoclip-user-id'] = userId;\n  headers['x-supoclip-ts'] = ts;\n  headers['x-supoclip-signature'] = sig;\n}\n\nreturn [{ json: { ...$input.first().json, supoclip_headers: headers } }];"
+      },
+      "id": "a1b2c3d4-0019-4000-8000-000000000019",
+      "name": "Refresh SupoClip Auth",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Campaign Config').first().json.supoclip_api_url }}/tasks/{{ $('Create SupoClip Task').first().json.task_id || $('Create SupoClip Task').first().json.id }}",
+        "sendHeaders": true,
+        "specifyHeaders": "json",
+        "jsonHeaders": "={{ JSON.stringify($json.supoclip_headers) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000009",
+      "name": "Poll SupoClip Task",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        360,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-done",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "completed",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Is Task Done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        580,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-err",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "error",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "cond-cancelled",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "cancelled",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Is Task Failed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        580,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "=SupoClip task failed: {{ $json.error_code || $json.progress_message || 'unknown_error' }}"
+      },
+      "id": "a1b2c3d4-0012-4000-8000-000000000012",
+      "name": "Stop & Report Error",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        820,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $env.GOOGLE_API_KEY || '' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: 'Generate viral YouTube Shorts metadata as strict JSON for source video: ' + $('Pick Unprocessed Video').first().json.video_title + '. Return ONLY JSON with keys: title (<=52 chars, curiosity gap, NO #Shorts), hook_line (1-2 SEO sentences), cta_line, hashtags (array of 3-5 including #Shorts), tags (array of 10-15 plain strings without #), suggested_pinned_comment.' }] }], generationConfig: { responseMimeType: 'application/json' } }) }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "id": "a1b2c3d4-0013-4000-8000-000000000013",
+      "name": "Generate Viral Metadata (Gemini Flash)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const geminiResp = $input.first().json;\nconst sourceVideo = $('Pick Unprocessed Video').first().json;\nconst taskResult = $('Poll SupoClip Task').first().json;\n\nlet parsed = {};\ntry {\n  const text = geminiResp?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';\n  parsed = JSON.parse(text);\n} catch (e) {\n  parsed = {};\n}\n\nlet title = String(parsed.title || sourceVideo.video_title || 'Unbelievable Moment').replace(/#shorts/gi, '').trim();\nif (title.length > 52) {\n  title = title.slice(0, 49).trimEnd() + '...';\n}\n\nconst hashtags = Array.isArray(parsed.hashtags) && parsed.hashtags.length > 0\n  ? parsed.hashtags.slice(0, 5)\n  : ['#Shorts', '#Challenge', '#Viral'];\nif (!hashtags.some((h) => h.toLowerCase() === '#shorts')) {\n  hashtags.unshift('#Shorts');\n}\n\nconst tags = Array.from(new Set(\n  (Array.isArray(parsed.tags) ? parsed.tags : ['YouTube Shorts', 'Viral Moments', 'Challenge'])\n    .map((t) => String(t).replace(/^#/, '').trim())\n    .filter(Boolean)\n)).slice(0, 15);\n\nconst hookLine = parsed.hook_line || 'Watch until the final twist.';\nconst ctaLine = parsed.cta_line || 'Subscribe for daily high-retention clips.';\nconst disclosure = 'Creator clipping campaign #ad';\n\nconst description = [hookLine, '', ctaLine, '', disclosure, '', hashtags.join(' ')].join('\\n');\n\nreturn [\n  {\n    json: {\n      video_id: sourceVideo.video_id,\n      title,\n      description,\n      tags,\n      category_id: '24',\n      default_language: 'en',\n      self_declared_made_for_kids: false,\n      suggested_pinned_comment: parsed.suggested_pinned_comment || 'What would you have done at the end?',\n      clips: taskResult.clips || []\n    }\n  }\n];"
+      },
+      "id": "a1b2c3d4-0014-4000-8000-000000000014",
+      "name": "Enforce Viral Shorts Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-upload",
+              "leftValue": "={{ $('Campaign Config').first().json.enable_youtube_upload }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0015-4000-8000-000000000015",
+      "name": "Upload Enabled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1260,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://oauth2.googleapis.com/token",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "client_id",
+              "value": "={{ $env.YOUTUBE_CLIENT_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.YOUTUBE_CLIENT_SECRET }}"
+            },
+            {
+              "name": "refresh_token",
+              "value": "={{ $env.YOUTUBE_REFRESH_TOKEN }}"
+            },
+            {
+              "name": "grant_type",
+              "value": "refresh_token"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0016-4000-8000-000000000016",
+      "name": "Refresh YouTube OAuth Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status&uploadType=resumable",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ snippet: { title: $('Enforce Viral Shorts Rules').first().json.title, description: $('Enforce Viral Shorts Rules').first().json.description, tags: $('Enforce Viral Shorts Rules').first().json.tags, categoryId: '24', defaultLanguage: 'en' }, status: { privacyStatus: 'private', selfDeclaredMadeForKids: false } }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0017-4000-8000-000000000017",
+      "name": "Init YouTube Resumable Upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst path = require('path');\n\nconst preflight = $('Load State & Preflight').first().json;\nconst pkg = $('Enforce Viral Shorts Rules').first().json;\nconst statePath = preflight.state_path_resolved;\n\nconst updated = {\n  processed_videos: Array.from(new Set([...(preflight.processed_videos || []), pkg.video_id])),\n  last_run_utc: new Date().toISOString()\n};\n\nfs.mkdirSync(path.dirname(statePath), { recursive: true });\nfs.writeFileSync(statePath, JSON.stringify(updated, null, 2) + '\\n', 'utf8');\n\nreturn [{ json: { status: 'completed', ...pkg, state_path: statePath } }];"
+      },
+      "id": "a1b2c3d4-0018-4000-8000-000000000018",
+      "name": "Save State (Deduplication)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Campaign Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Campaign Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Campaign Config": {
+      "main": [
+        [
+          {
+            "node": "Load State & Preflight",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load State & Preflight": {
+      "main": [
+        [
+          {
+            "node": "Discover Channel Videos (yt-dlp)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discover Channel Videos (yt-dlp)": {
+      "main": [
+        [
+          {
+            "node": "Pick Unprocessed Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Unprocessed Video": {
+      "main": [
+        [
+          {
+            "node": "Create SupoClip Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create SupoClip Task": {
+      "main": [
+        [
+          {
+            "node": "Wait 10s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 10s": {
+      "main": [
+        [
+          {
+            "node": "Refresh SupoClip Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refresh SupoClip Auth": {
+      "main": [
+        [
+          {
+            "node": "Poll SupoClip Task",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll SupoClip Task": {
+      "main": [
+        [
+          {
+            "node": "Is Task Done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Task Done?": {
+      "main": [
+        [
+          {
+            "node": "Generate Viral Metadata (Gemini Flash)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Task Failed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Task Failed?": {
+      "main": [
+        [
+          {
+            "node": "Stop & Report Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait 10s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Viral Metadata (Gemini Flash)": {
+      "main": [
+        [
+          {
+            "node": "Enforce Viral Shorts Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enforce Viral Shorts Rules": {
+      "main": [
+        [
+          {
+            "node": "Upload Enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Enabled?": {
+      "main": [
+        [
+          {
+            "node": "Refresh YouTube OAuth Token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save State (Deduplication)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refresh YouTube OAuth Token": {
+      "main": [
+        [
+          {
+            "node": "Init YouTube Resumable Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Init YouTube Resumable Upload": {
+      "main": [
+        [
+          {
+            "node": "Save State (Deduplication)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": [
+    {
+      "name": "youtube-shorts"
+    },
+    {
+      "name": "zero-cost"
+    },
+    {
+      "name": "supoclip"
+    },
+    {
+      "name": "open-source"
+    }
+  ]
+}
