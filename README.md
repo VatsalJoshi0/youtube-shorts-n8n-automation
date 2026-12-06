@@ -1,3 +1,10 @@
+## Demo
+
+> End-to-end execution in self-hosted **n8n**: channel discovery (`yt-dlp`) → async SupoClip clipping → Gemini Flash metadata + guardrails → live YouTube Shorts upload.
+
+https://github.com/user-attachments/assets/4e36be42-bc97-4fe9-948d-2816e9e6fec9
+
+
 # Autonomous YouTube Shorts Pipeline (n8n + Agentic AI Workflow)
 
 An open-source, zero-cost **n8n automation workflow** that orchestrates end-to-end YouTube Shorts production: autonomous channel discovery, stateful deduplication, asynchronous video clipping & retention editing, LLM-powered viral metadata generation with deterministic guardrails, and gated YouTube Data API v3 publishing.
