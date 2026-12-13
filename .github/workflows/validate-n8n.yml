@@ -16,7 +16,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
-          with open("workflows/whop-shorts-automation.json", encoding="utf-8") as f:
+          with open("workflows/youtube-shorts-automation.json", encoding="utf-8") as f:
               data = json.load(f)
           names = {n["name"] for n in data["nodes"]}
           ids = [n["id"] for n in data["nodes"]]

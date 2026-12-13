@@ -4,6 +4,9 @@
 
 https://github.com/user-attachments/assets/4e36be42-bc97-4fe9-948d-2816e9e6fec9
 
+> **Prefer a plug-and-play setup?**  
+> The core workflow here is 100% free and MIT-licensed for developers. If you want to skip manual terminal setup, grab the **Turnkey Setup Kit** (1-click Windows/Mac launchers, automated YouTube OAuth refresh-token script, multi-channel + alert workflow upgrade, and a visual step-by-step PDF guide): **[Get the Setup Kit →](YOUR_PRODUCT_LINK_HERE)**  
+> *(Note: Strictly for individual creators on their own channels per SupoClip's noncommercial license.)*
 
 # Autonomous YouTube Shorts Pipeline (n8n + Agentic AI Workflow)
 
@@ -124,11 +127,13 @@ NODE_FUNCTION_ALLOW_BUILTIN="fs,path,crypto" \
 npx n8n
 ```
 
+> **Security Note:** The startup flags above (`NODES_EXCLUDE="[]"`, `N8N_BLOCK_ENV_ACCESS_IN_NODE="false"`, and `NODE_FUNCTION_ALLOW_BUILTIN`) are intended for **local execution on `localhost:5678` only**. Never expose an n8n instance with these flags directly to the public internet without strict authentication and network isolation.
+
 ---
 
 ### 3. Import & Execute the Workflow
 1. Open **`http://localhost:5678`** in your browser.
-2. Click **Add Workflow** → **⋮** → **Import from File...** and select **`workflows/whop-shorts-automation.json`**.
+2. Click **Add Workflow** → **⋮** → **Import from File...** and select **`workflows/youtube-shorts-automation.json`**.
 3. Click **Test workflow** on the **Manual Trigger** node to run the pipeline end-to-end.
 4. *(Optional)* To enable YouTube publishing, add `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REFRESH_TOKEN` to `.env`, set `ENABLE_YOUTUBE_UPLOAD="true"`, and restart n8n.
 
